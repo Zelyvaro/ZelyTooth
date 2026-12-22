@@ -10,6 +10,10 @@ Le téléphone branché en USB sert de « clé Bluetooth » au PC : les manettes
 - `apps/windows/Relais` (WPF .NET 8) : boucle ADB → push de l'APK → lancement du service → `adb forward tcp:0` → lecture du flux. Les paquets sont appliqués sur le fil réseau (pas d'interface au milieu). Protocole décrit en tête de `Session.java`.
 - Manette Xbox en Bluetooth sur le Redmi (045e:0b13, hid-generic) : boutons 0x130-0x13e, stick droit Z/RZ, gâchettes BRAKE/GAS 0-1023, 0xa7 = Partage.
 
+## Releases
+- Dépôt public `PrimeSyntaxTiktok/Relais`. Chaque mise à jour : `release-notes/vX.Y.Z.md` puis `python scripts/release.py X.Y.Z` (compile tout en local, commit, tag, push, release avec `Relais-Windows-x64-Setup.exe` + `Relais-Android.apk`).
+- Le logiciel installé se met à jour seul (`Updater.cs`) : vérifie l'empreinte SHA-256 donnée par GitHub et n'installe que lorsqu'aucun appareil n'est relayé.
+
 ## Poste local
 - Compilation APK : `JAVA_HOME=%USERPROFILE%\dev-tools\jdk17`, `apps/android/gradlew.bat assembleRelease` puis copie dans `dist/payload/relais.apk` (le csproj l'embarque avec `dist/payload/adb/`).
 - Installeur : `powershell -File scripts/package-windows.ps1` → `artifacts/Relais-Windows-x64-Setup.exe` (Inno Setup 6 installé par winget dans `%LOCALAPPDATA%\Programs\Inno Setup 6`, installation par utilisateur dans `%LOCALAPPDATA%\Programs\Relais`, démarrage avec Windows coché par défaut).
