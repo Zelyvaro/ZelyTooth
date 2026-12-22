@@ -1,0 +1,11 @@
+signing/
+dist/
+bin/
+obj/
+.gradle/
+.kotlin/
+build/
+local.properties
+*.user
+.vs/
+artifacts/
