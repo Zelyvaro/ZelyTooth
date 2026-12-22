@@ -9,3 +9,4 @@ local.properties
 *.user
 .vs/
 artifacts/
+apps/android/app/.cxx/

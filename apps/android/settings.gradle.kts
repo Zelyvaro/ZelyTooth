@@ -18,5 +18,5 @@ plugins {
     id("com.android.application") version "9.5.3" apply false
 }
 
-rootProject.name = "Relais"
+rootProject.name = "ZelyTooth"
 include(":app")

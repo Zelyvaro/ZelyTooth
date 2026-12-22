@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Publie une version de Relais.
+"""Publie une version de ZelyTooth.
 
 Usage : python scripts/release.py 0.2.0
 
@@ -14,9 +14,9 @@ import json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
-REPO = "PrimeSyntaxTiktok/Relais"
-SETUP = "artifacts/Relais-Windows-x64-Setup.exe"
-APK = "artifacts/Relais-Android.apk"
+REPO = "PrimeSyntaxTiktok/ZelyTooth"
+SETUP = "artifacts/ZelyTooth-Windows-x64-Setup.exe"
+APK = "artifacts/ZelyTooth-Android.apk"
 
 
 def run(*cmd):
@@ -41,7 +41,7 @@ def api(token, method, url, body=None, kind="application/json"):
     data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
     req = urllib.request.Request(url, method=method, data=data, headers={
         "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
-        "User-Agent": "relais-release", "Content-Type": kind})
+        "User-Agent": "zelytooth-release", "Content-Type": kind})
     with urllib.request.urlopen(req, timeout=900) as r:
         return json.loads(r.read() or b"null")
 
@@ -52,7 +52,7 @@ def set_version(v):
     open(p, "w", encoding="utf-8").write(re.sub(r"<Version>[^<]+</Version>", f"<Version>{v}</Version>", s, count=1))
     p = "apps/android/gradle.properties"
     s = open(p, encoding="utf-8").read()
-    open(p, "w", encoding="utf-8").write(re.sub(r"(?m)^relais\.version=.*$", f"relais.version={v}", s, count=1))
+    open(p, "w", encoding="utf-8").write(re.sub(r"(?m)^zelytooth\.version=.*$", f"zelytooth.version={v}", s, count=1))
 
 
 def main():
@@ -68,20 +68,21 @@ def main():
 
     set_version(v)
     run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/package-windows.ps1")
-    shutil.copyfile("dist/payload/relais.apk", APK)
+    shutil.copyfile("dist/payload/zelytooth.apk", APK)
 
     git("add", "-A")
     if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0:
-        git("commit", "-q", "-m", f"Relais {v}")
+        git("commit", "-q", "-m", f"ZelyTooth {v}")
     git("tag", f"v{v}")
     git("push", "-q", "origin", "HEAD", f"v{v}")
 
     notes = open(notes_file, encoding="utf-8").read()
     rel = api(token, "POST", f"/repos/{REPO}/releases",
-              {"tag_name": f"v{v}", "name": f"Relais {v}", "body": notes, "draft": True})
+              {"tag_name": f"v{v}", "name": f"ZelyTooth {v}", "body": notes, "draft": True})
     upload = rel["upload_url"].split("{")[0]
-    for path in (SETUP, APK):
-        name = os.path.basename(path)
+    # « Relais-Windows-x64-Setup.exe » : même installeur sous l'ancien nom, cherché par Relais 0.1.0 pour se mettre à jour.
+    for path, name in ((SETUP, None), (APK, None), (SETUP, "Relais-Windows-x64-Setup.exe")):
+        name = name or os.path.basename(path)
         print("> envoi", name)
         with open(path, "rb") as f:
             api(token, "POST", f"{upload}?name={urllib.parse.quote(name)}", f.read(), "application/octet-stream")
