@@ -27,9 +27,12 @@ public final class StatusReceiver extends BroadcastReceiver {
                 .putBoolean("pc", pc)
                 .putString("devices", devices == null ? "" : devices)
                 .putString("pads", pc && pads != null ? pads : "[]")
+                .putString("link", "wifi".equals(intent.getStringExtra("link")) ? "wifi" : "usb")
                 .putLong("at", intent.getLongExtra("at", System.currentTimeMillis()))
                 .apply();
         if (pc && pads != null) lowBattery(context, prefs, pads);
+        // Le PC vient peut-être d'accorder le droit de rallumer le débogage sans fil.
+        if (pc) Wireless.ensure(context);
     }
 
     /** Une notification par passage sous le seuil choisi (réarmée en charge ou 5 points au-dessus). */

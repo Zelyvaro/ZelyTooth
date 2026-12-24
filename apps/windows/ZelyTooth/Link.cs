@@ -27,8 +27,10 @@ sealed class RemoteDevice
 }
 
 /// <summary>
-/// Lien USB avec le téléphone : lance le service Android par ADB, ouvre un tunnel (adb forward) et applique
-/// chaque paquet reçu directement sur ce fil, sans passer par l'interface, pour garder la latence minimale.
+/// Lien avec le téléphone : lance le service Android par ADB puis applique chaque paquet reçu directement sur ce fil,
+/// sans passer par l'interface, pour garder la latence minimale.
+/// USB : tunnel adb forward. Sans câble : ADB par le débogage sans fil pour lancer le service, puis socket TCP
+/// directe sur le réseau local (le flux des manettes ne passe pas par ADB). L'USB reprend la main dès qu'il est branché.
 /// </summary>
 sealed class Link : IDisposable
 {
@@ -45,6 +47,8 @@ sealed class Link : IDisposable
     public LinkState State { get; private set; } = LinkState.NoPhone;
     public string Phone { get; private set; } = "";
     public string Detail { get; private set; } = "";
+    /// <summary>Session en cours par le Wi-Fi (sinon USB).</summary>
+    public bool Wifi { get; private set; }
     public bool GamepadDriver => _vigem != null;
 
     readonly object _lock = new();
@@ -58,6 +62,13 @@ sealed class Link : IDisposable
     NetworkStream? _stream;
     readonly object _writeLock = new();
     (string Serial, int Port)? _forward;
+    Timer? _beat;
+    int _checking;
+    /// <summary>Téléphones déjà branchés en USB : les seuls qu'on accepte par le Wi-Fi.</summary>
+    static readonly string KnownFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZelyTooth", "telephones.txt");
+    readonly HashSet<string> _known = LoadKnown();
+    /// <summary>Numéro de série réel des appareils ADB sans fil (leur nom ADB est une adresse).</summary>
+    readonly Dictionary<string, string> _serialOf = new();
 
     public Link()
     {
@@ -71,10 +82,10 @@ sealed class Link : IDisposable
         lock (_lock) return _devices.Values.OrderBy(d => d.Info.Kind).ThenBy(d => d.Info.Id).ToList();
     }
 
-    void Set(LinkState s, string phone = "", string detail = "")
+    void Set(LinkState s, string phone = "", string detail = "", bool wifi = false)
     {
-        if (State == s && Phone == phone && Detail == detail) return;
-        State = s; Phone = phone; Detail = detail;
+        if (State == s && Phone == phone && Detail == detail && Wifi == wifi) return;
+        State = s; Phone = phone; Detail = detail; Wifi = wifi;
         Changed?.Invoke();
     }
 
@@ -85,28 +96,79 @@ sealed class Link : IDisposable
             try
             {
                 var phones = Adb.Devices();
-                var ready = phones.FirstOrDefault(p => p.State == Adb.State.Device);
-                if (ready.Serial == null)
-                {
-                    Set(phones.Any(p => p.State == Adb.State.Unauthorized) ? LinkState.Unauthorized : LinkState.NoPhone);
-                    Sleep(1000);
-                    continue;
-                }
-                Session(ready.Serial);
+                var usb = phones.FirstOrDefault(p => !p.Wifi && p.State == Adb.State.Device);
+                if (usb.Serial != null) { Session(usb.Serial, false); goto next; }
+                string? wifi = FindWireless(phones);
+                if (wifi != null) { Session(wifi, true); goto next; }
+                Set(phones.Any(p => !p.Wifi && p.State == Adb.State.Unauthorized) ? LinkState.Unauthorized : LinkState.NoPhone);
+                Sleep(1500);
+                continue;
             }
             catch (Exception e)
             {
                 Set(LinkState.Failed, Phone, e.Message);
             }
+            next:
             Cleanup();
             Sleep(800);
         }
         Cleanup();
     }
 
-    void Session(string serial)
+    /// <summary>
+    /// Téléphone joignable sans câble : déjà connecté par ADB sans fil, sinon annoncé sur le réseau (mDNS) puis connecté.
+    /// Seuls les téléphones déjà branchés une fois en USB sur ce PC sont pris.
+    /// </summary>
+    string? FindWireless(List<(string Serial, Adb.State State, bool Wifi)> phones)
     {
-        Set(LinkState.Starting, Phone);
+        if (_known.Count == 0) return null;
+        foreach (var p in phones.Where(p => p.Wifi))
+        {
+            if (p.State != Adb.State.Device) { Adb.Run(3000, "disconnect", p.Serial); continue; }
+            if (_known.Contains(SerialOf(p.Serial))) return p.Serial;
+        }
+        foreach (var (name, address) in Adb.Wireless())
+        {
+            if (!_known.Any(k => name.StartsWith("adb-" + k + "-", StringComparison.OrdinalIgnoreCase))) continue;
+            var r = Adb.Run(8000, "connect", address);
+            if (r.Output.Contains("connected to") && Adb.Devices().Any(d => d.Serial == address && d.State == Adb.State.Device))
+                return address;
+        }
+        return null;
+    }
+
+    string SerialOf(string adbSerial)
+    {
+        lock (_serialOf)
+            if (_serialOf.TryGetValue(adbSerial, out var known)) return known;
+        var r = Adb.Run(5000, "-s", adbSerial, "shell", "getprop ro.serialno");
+        string serial = r.Code == 0 ? r.Output.Trim() : "";
+        if (serial.Length > 0) lock (_serialOf) _serialOf[adbSerial] = serial;
+        return serial;
+    }
+
+    static HashSet<string> LoadKnown()
+    {
+        try { return new HashSet<string>(File.ReadAllLines(KnownFile).Select(l => l.Trim()).Where(l => l.Length > 0)); }
+        catch { return new HashSet<string>(); }
+    }
+
+    void Remember(string usbSerial)
+    {
+        string serial = SerialOf(usbSerial);
+        if (serial.Length == 0 || !_known.Add(serial)) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(KnownFile)!);
+            File.WriteAllLines(KnownFile, _known);
+        }
+        catch { }
+    }
+
+    void Session(string serial, bool wifi)
+    {
+        Set(LinkState.Starting, Phone, "", wifi);
+        if (!wifi) Remember(serial);
         if (!File.Exists(LocalApk)) { Set(LinkState.Failed, "", "zelytooth.apk introuvable"); Sleep(5000); return; }
 
         var push = Adb.Run(30000, "-s", serial, "push", LocalApk, RemoteApk);
@@ -115,7 +177,8 @@ sealed class Link : IDisposable
         // Un éventuel ancien service (session précédente) libère la socket.
         Adb.Run(5000, "-s", serial, "shell", "pkill -f '[z]elytooth.server.Server'");
 
-        var psi = Adb.Info("-s", serial, "shell", $"CLASSPATH={RemoteApk} exec app_process / {ServerClass} {Version}");
+        string token = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        var psi = Adb.Info("-s", serial, "shell", $"CLASSPATH={RemoteApk} exec app_process / {ServerClass} {Version}" + (wifi ? " --tcp " + token : ""));
         _server = Process.Start(psi)!;
         string? first = null;
         var readyEvt = new ManualResetEventSlim();
@@ -126,13 +189,59 @@ sealed class Link : IDisposable
         if (!readyEvt.Wait(8000) || first == null || !first.Contains("prêt"))
             throw new IOException("Le service du téléphone n'a pas démarré");
 
-        var fwd = Adb.Run(5000, "-s", serial, "forward", "tcp:0", "localabstract:zelytooth");
-        if (fwd.Code != 0 || !int.TryParse(fwd.Output.Trim(), out int port)) throw new IOException("Tunnel USB impossible");
-        _forward = (serial, port);
+        NetworkStream stream;
+        if (wifi)
+        {
+            // « zelytooth: prêt 0.3.0 tcp 41234 192.168.1.20,… »
+            var m = Regex.Match(first, @"tcp (\d+) (\S+)");
+            if (!m.Success) throw new IOException("Le service du téléphone est trop ancien");
+            int port = int.Parse(m.Groups[1].Value);
+            var hosts = m.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+            string adbHost = serial.Contains(':') ? serial[..serial.LastIndexOf(':')] : "";
+            if (hosts.Remove(adbHost)) hosts.Insert(0, adbHost); // l'adresse par laquelle ADB le joint déjà
+            foreach (var h in hosts)
+            {
+                var c = new TcpClient { NoDelay = true, ReceiveBufferSize = 64 * 1024 };
+                try
+                {
+                    if (c.ConnectAsync(h, port).Wait(2500) && c.Connected) { _tcp = c; break; }
+                }
+                catch { }
+                c.Dispose();
+            }
+            if (_tcp == null) throw new IOException("Téléphone injoignable sur le Wi-Fi");
+            // Battements dans les deux sens : 5 s sans nouvelles = Wi-Fi perdu, on repart.
+            _tcp.ReceiveTimeout = 5000;
+            stream = _stream = _tcp.GetStream();
+            stream.Write(System.Text.Encoding.ASCII.GetBytes(token));
+            int beats = 0;
+            _beat = new Timer(_ =>
+            {
+                lock (_writeLock)
+                {
+                    try { _stream?.Write(new byte[] { Msg.Ping, 0, 0, 0, 0 }); } catch { }
+                }
+                // Câble branché pendant une session Wi-Fi : on bascule en USB (latence la plus basse).
+                if (++beats % 3 != 0 || Interlocked.Exchange(ref _checking, 1) == 1) return;
+                try
+                {
+                    if (Adb.Devices().Any(d => !d.Wifi && d.State == Adb.State.Device))
+                        _tcp?.Client.Shutdown(SocketShutdown.Both);
+                }
+                catch { }
+                finally { _checking = 0; }
+            }, null, 1000, 1000);
+        }
+        else
+        {
+            var fwd = Adb.Run(5000, "-s", serial, "forward", "tcp:0", "localabstract:zelytooth");
+            if (fwd.Code != 0 || !int.TryParse(fwd.Output.Trim(), out int port)) throw new IOException("Tunnel USB impossible");
+            _forward = (serial, port);
 
-        _tcp = new TcpClient { NoDelay = true, ReceiveBufferSize = 64 * 1024 };
-        _tcp.Connect("127.0.0.1", port);
-        var stream = _stream = _tcp.GetStream();
+            _tcp = new TcpClient { NoDelay = true, ReceiveBufferSize = 64 * 1024 };
+            _tcp.Connect("127.0.0.1", port);
+            stream = _stream = _tcp.GetStream();
+        }
 
         // Mise à jour de l'appli du téléphone en arrière-plan (une fois par lancement).
         MaybeInstall(serial);
@@ -161,7 +270,7 @@ sealed class Link : IDisposable
                     var r = new SpanReader(span);
                     r.U16();
                     r.Str();
-                    Set(LinkState.Connected, r.Str());
+                    Set(LinkState.Connected, r.Str(), "", Wifi);
                     break;
                 }
                 case Msg.Add: OnAdd(DeviceInfo.Parse(span)); break;
@@ -418,11 +527,20 @@ sealed class Link : IDisposable
             int wanted = v.Major * 10000 + v.Minor * 100 + v.Build;
             var r = Adb.Run(10000, "-s", serial, "shell", $"pm list packages --show-versioncode {Package}");
             var m = Regex.Match(r.Output, Regex.Escape("package:" + Package) + @"\s+versionCode:(\d+)");
-            if (m.Success && int.Parse(m.Groups[1].Value) >= wanted) return;
-            var inst = Adb.Run(180000, "-s", serial, "install", "-r", LocalApk);
-            // Xiaomi : « Installer via USB » désactivé → l'APK est déposé dans Téléchargements, à installer d'un tap.
-            if (inst.Code != 0)
-                Adb.Run(30000, "-s", serial, "push", LocalApk, "/sdcard/Download/ZelyTooth.apk");
+            if (!m.Success || int.Parse(m.Groups[1].Value) < wanted)
+            {
+                var inst = Adb.Run(180000, "-s", serial, "install", "-r", LocalApk);
+                // Xiaomi : « Installer via USB » désactivé → l'APK est déposé dans Téléchargements, à installer d'un tap.
+                if (inst.Code != 0)
+                {
+                    Adb.Run(30000, "-s", serial, "push", LocalApk, "/sdcard/Download/ZelyTooth.apk");
+                    return;
+                }
+            }
+            // Mode sans fil : l'appli rallume elle-même le débogage sans fil (redémarrage, Wi-Fi retrouvé).
+            Adb.Run(10000, "-s", serial, "shell", $"pm grant {Package} android.permission.WRITE_SECURE_SETTINGS");
+            // Xiaomi : démarrage automatique autorisé, sinon l'appli n'est pas réveillée au démarrage du téléphone.
+            Adb.Run(10000, "-s", serial, "shell", $"appops set {Package} 10008 allow");
         });
     }
 
@@ -442,6 +560,8 @@ sealed class Link : IDisposable
         List<RemoteDevice> old;
         lock (_lock) { old = _devices.Values.ToList(); _devices.Clear(); }
         foreach (var d in old) d.Sink?.Dispose();
+        _beat?.Dispose();
+        _beat = null;
         lock (_writeLock) _stream = null;
         try { _tcp?.Dispose(); } catch { }
         _tcp = null;

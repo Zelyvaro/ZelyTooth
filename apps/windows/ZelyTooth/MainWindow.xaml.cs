@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         {
             case LinkState.Connected:
                 PhoneText.Text = _link.Phone.Length > 0 ? _link.Phone : "Téléphone";
-                StateText.Text = "Connecté en USB";
+                StateText.Text = _link.Wifi ? "Connecté en Wi-Fi" : "Connecté en USB";
                 StateDot.Fill = B("Ok");
                 break;
             case LinkState.Starting:
@@ -70,7 +70,7 @@ public partial class MainWindow : Window
                 break;
             default:
                 PhoneText.Text = "Aucun téléphone";
-                StateText.Text = "Branche le téléphone en USB";
+                StateText.Text = "USB ou Wi-Fi";
                 StateDot.Fill = B("Off");
                 break;
         }

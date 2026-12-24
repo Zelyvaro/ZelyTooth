@@ -116,6 +116,7 @@ public final class MainActivity extends Activity implements SharedPreferences.On
         f.addAction("android.hardware.usb.action.USB_STATE");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(btChanges, f, RECEIVER_EXPORTED);
         else registerReceiver(btChanges, f);
+        Wireless.ensure(this);
         shown = null;
         ui.post(tick);
     }
@@ -139,13 +140,23 @@ public final class MainActivity extends Activity implements SharedPreferences.On
         return usb != null && usb.getBooleanExtra("connected", false);
     }
 
+    /** USB : tant que le câble est là. Wi-Fi : le service donne des nouvelles toutes les 10 s. */
+    private boolean pcConnected() {
+        if (!prefs.getBoolean("pc", false)) return false;
+        if (wifiLink()) return System.currentTimeMillis() - prefs.getLong("at", 0) < 30000;
+        return usbConnected();
+    }
+
+    private boolean wifiLink() { return "wifi".equals(prefs.getString("link", "usb")); }
+
     private void render(boolean force) {
         if (dragging) return;
-        boolean pc = prefs.getBoolean("pc", false) && usbConnected();
+        boolean pc = pcConnected();
+        boolean wifiOk = Wireless.allowed(this), wifiOn = wifiOk && Wireless.wanted(this);
         String list = prefs.getString("devices", "");
         String pads = pc ? prefs.getString("pads", "[]") : "[]";
         List<BluetoothDevice> paired = pairedDevices();
-        StringBuilder sig = new StringBuilder().append(pc).append('|').append(list).append('|').append(pads).append('|').append(open);
+        StringBuilder sig = new StringBuilder().append(pc).append(wifiLink()).append(wifiOk).append(wifiOn).append('|').append(list).append('|').append(pads).append('|').append(open);
         if (paired == null) sig.append("|?");
         else for (BluetoothDevice d : paired) sig.append('|').append(d.getAddress()).append(isConnected(d));
         String s = sig.toString();
@@ -165,8 +176,20 @@ public final class MainActivity extends Activity implements SharedPreferences.On
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), 0, 0, 0);
         col.addView(text("PC", 17, TEXT, true));
-        col.addView(text(pc ? "Connecté" : "Non connecté", 14, pc ? OK : MUTED, false));
+        TextView state = text(pc ? (wifiLink() ? "Connecté · Wi-Fi" : "Connecté · USB") : "Non connecté", 14, pc ? OK : MUTED, false);
+        state.setPadding(0, dp(4), 0, 0);
+        col.addView(state);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         status.addView(col);
+        // Sans fil : le PC retrouve le téléphone par le Wi-Fi quand le câble n'est pas branché.
+        TextView wifi = text(wifiOk ? (wifiOn ? "Wi-Fi activé" : "Wi-Fi désactivé") : "Wi-Fi · brancher une fois", 13,
+                wifiOn ? TEXT : MUTED, true);
+        wifi.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable pill = round(wifiOn ? 0x334F8CFF : BG, 10);
+        pill.setStroke(dp(1), wifiOn ? ACCENT : LINE);
+        wifi.setBackground(pill);
+        if (wifiOk) wifi.setOnClickListener(v -> { Wireless.set(this, !wifiOn); render(true); });
+        status.addView(wifi);
         root.addView(status);
 
         // Manettes : batterie et réglages (gardés par le PC, modifiables ici).

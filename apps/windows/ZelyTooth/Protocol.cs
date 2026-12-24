@@ -18,6 +18,8 @@ static class Msg
     public const int Rumble = 6;
     /// <summary>Du PC vers le téléphone : u16 id, str JSON (réglages complets + modèle).</summary>
     public const int Settings = 10;
+    /// <summary>Wi-Fi, dans les deux sens : vide, toutes les secondes.</summary>
+    public const byte Ping = 11;
 }
 
 static class BatteryStatus

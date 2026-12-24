@@ -16,7 +16,10 @@ final class Status {
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
-    private static String last;
+    private static String last, lastList = "", lastJson = "[]";
+    private static boolean lastPc;
+    /** « usb » ou « wifi » : l'appli l'affiche, et en Wi-Fi elle attend des signes de vie réguliers. */
+    static volatile String link = "usb";
 
     private Status() {}
 
@@ -33,11 +36,24 @@ final class Status {
             String key = pc + "|" + list + "|" + json;
             if (key.equals(last)) return;
             last = key;
+            lastPc = pc; lastList = list; lastJson = json;
         }
+        post(pc, list, json);
+    }
+
+    /** Même état, nouvelle heure : en Wi-Fi, l'appli considère la session finie sans nouvelles depuis 30 s. */
+    static void keepAlive() {
+        boolean pc; String list, json;
+        synchronized (Status.class) { pc = lastPc; list = lastList; json = lastJson; }
+        post(pc, list, json);
+    }
+
+    private static void post(boolean pc, String list, String json) {
+        final String via = link;
         EXEC.execute(() -> {
             try {
                 Process p = new ProcessBuilder("am", "broadcast", "-a", ACTION, "-p", PACKAGE, "-f", "0x20",
-                        "--ez", "pc", String.valueOf(pc), "--es", "devices", list, "--es", "pads", json,
+                        "--ez", "pc", String.valueOf(pc), "--es", "devices", list, "--es", "pads", json, "--es", "link", via,
                         "--el", "at", String.valueOf(System.currentTimeMillis()))
                         .redirectErrorStream(true).start();
                 byte[] sink = new byte[512];

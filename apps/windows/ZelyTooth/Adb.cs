@@ -65,10 +65,10 @@ static class Adb
 
     public enum State { Device, Unauthorized, Offline }
 
-    /// <summary>Téléphones branchés : numéro de série → état.</summary>
-    public static List<(string Serial, State State)> Devices()
+    /// <summary>Téléphones vus par ADB : numéro de série → état, et s'ils passent par le Wi-Fi (débogage sans fil).</summary>
+    public static List<(string Serial, State State, bool Wifi)> Devices()
     {
-        var list = new List<(string, State)>();
+        var list = new List<(string, State, bool)>();
         var r = Run(8000, "devices");
         if (r.Code != 0) return list;
         foreach (var raw in r.Output.Split('\n'))
@@ -76,16 +76,33 @@ static class Adb
             var line = raw.Trim();
             if (line.Length == 0 || line.StartsWith("List of") || line.StartsWith("*")) continue;
             var parts = line.Split(new[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 2) continue;
-            // Les appareils Wi-Fi (ip:port) ne sont pas concernés : ZelyTooth passe par l'USB.
-            if (parts[0].Contains(':') || parts[0].StartsWith("emulator-")) continue;
+            if (parts.Length < 2 || parts[0].StartsWith("emulator-")) continue;
+            bool wifi = parts[0].Contains(':') || parts[0].Contains("._adb-tls-connect.");
             var st = parts[1] switch
             {
                 "device" => State.Device,
                 "unauthorized" => State.Unauthorized,
                 _ => State.Offline,
             };
-            list.Add((parts[0], st));
+            list.Add((parts[0], st, wifi));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Téléphones annoncés sur le réseau local avec le débogage sans fil allumé :
+    /// nom d'instance (« adb-&lt;numéro de série&gt;-xxxxxx ») et adresse ip:port.
+    /// </summary>
+    public static List<(string Name, string Address)> Wireless()
+    {
+        var list = new List<(string, string)>();
+        var r = Run(5000, "mdns", "services");
+        if (r.Code != 0) return list;
+        foreach (var raw in r.Output.Split('\n'))
+        {
+            var parts = raw.Trim().Split(new[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !parts[1].StartsWith("_adb-tls-connect.")) continue;
+            list.Add((parts[0], parts[2]));
         }
         return list;
     }

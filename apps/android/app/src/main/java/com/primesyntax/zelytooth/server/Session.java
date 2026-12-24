@@ -1,6 +1,5 @@
 package com.primesyntax.zelytooth.server;
 
-import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Process;
 import android.view.InputDevice;
@@ -13,7 +12,9 @@ import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -40,18 +41,22 @@ import java.util.Set;
  * Du PC vers le téléphone :
  *  6 RUMBLE   u16 id, u8 moteur fort, u8 moteur faible (0-255)
  * 10 SETTINGS u16 id, str JSON complet — réglages de la manette (le PC les garde, le téléphone applique les lumières)
+ * Dans les deux sens, en Wi-Fi :
+ * 11 PING     vide, toutes les secondes ; 5 s sans rien reçu = liaison perdue
  */
 final class Session {
     static final int PROTO = 3;
     static final int MSG_HELLO = 1, MSG_ADD = 2, MSG_REMOVE = 3, MSG_FRAME = 4, MSG_GRAB = 5, MSG_RUMBLE = 6,
-            MSG_BATTERY = 7, MSG_CAPS = 8, MSG_EDIT = 9, MSG_SETTINGS = 10;
+            MSG_BATTERY = 7, MSG_CAPS = 8, MSG_EDIT = 9, MSG_SETTINGS = 10, MSG_PING = 11;
     /** Réglages modifiés dans l'appli : un fichier JSON par changement, lu puis effacé ici. */
     static final File EDITS = new File("/sdcard/Android/data/" + Status.PACKAGE + "/files/edits");
     /** _IOW('E', 0x90, int) */
     static final int EVIOCGRAB = 0x40044590;
 
-    private final LocalSocket socket;
+    private final Closeable socket;
+    private final InputStream in;
     private final OutputStream out;
+    private final boolean wifi;
     private final String version;
     private final Object writeLock = new Object();
     private final Map<String, Dev> devices = new HashMap<>();
@@ -80,10 +85,12 @@ final class Session {
     }
     private volatile boolean appDirty = true;
 
-    Session(LocalSocket socket, String version) throws IOException {
+    Session(InputStream in, OutputStream out, Closeable socket, String version, boolean wifi) {
+        this.in = in;
+        this.out = out;
         this.socket = socket;
-        this.out = socket.getOutputStream();
         this.version = version;
+        this.wifi = wifi;
     }
 
     void run() throws IOException {
@@ -96,7 +103,7 @@ final class Session {
         // Messages du PC (vibrations). Fin du flux = PC déconnecté.
         Thread watch = new Thread(() -> {
             try {
-                DataInputStream in = new DataInputStream(socket.getInputStream());
+                DataInputStream in = new DataInputStream(this.in);
                 byte[] h = new byte[5];
                 while (true) {
                     in.readFully(h);
@@ -119,6 +126,8 @@ final class Session {
             readEdits();
             if (tick % 3 == 0) refreshPads(tick % 12 == 0);
             if (appDirty) { appDirty = false; Status.send(true, names(), padsJson()); }
+            else if (wifi && tick % 25 == 0) Status.keepAlive(); // l'appli sait que la session tourne toujours
+            if (wifi && tick % 2 == 0) send(MSG_PING, buf(0));
             tick++;
             try { Thread.sleep(400); } catch (InterruptedException e) { break; }
         }
