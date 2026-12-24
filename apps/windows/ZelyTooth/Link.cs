@@ -548,16 +548,21 @@ sealed class Link : IDisposable
         }
     }
 
+    byte[] _sendBuf = new byte[4096];
+
     void SendMessage(byte type, ReadOnlyMemory<byte> payload)
     {
         lock (_writeLock)
         {
             var s = _stream;
             if (s == null) return;
-            Span<byte> h = stackalloc byte[5];
-            h[0] = type;
-            BitConverter.TryWriteBytes(h[1..], payload.Length);
-            try { s.Write(h); s.Write(payload.Span); } catch { }
+            // Un seul envoi (en-tête + contenu) : un seul paquet réseau, sans attente.
+            int n = 5 + payload.Length;
+            if (_sendBuf.Length < n) _sendBuf = new byte[n];
+            _sendBuf[0] = type;
+            BitConverter.TryWriteBytes(_sendBuf.AsSpan(1), payload.Length);
+            payload.Span.CopyTo(_sendBuf.AsSpan(5));
+            try { s.Write(_sendBuf, 0, n); } catch { }
         }
     }
 

@@ -1,7 +1,7 @@
 <Project>
   <!-- Version unique : modifiée par scripts/release.py, identique à apps/android/gradle.properties. -->
   <PropertyGroup>
-    <Version>0.3.4</Version>
+    <Version>0.3.5</Version>
     <Company>PrimeSyntax</Company>
     <Product>ZelyTooth</Product>
     <Copyright>© PrimeSyntax</Copyright>

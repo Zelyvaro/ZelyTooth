@@ -119,7 +119,10 @@ final class Session {
                     int len = (h[1] & 0xff) | (h[2] & 0xff) << 8 | (h[3] & 0xff) << 16 | (h[4] & 0xff) << 24;
                     if (len < 0 || len > 4096) break;
                     in.readFully(b, 0, len);
-                    if (h[0] == MSG_AUDIO) { AudioOut a = audio; if (a != null) a.push(b, 0, len); }
+                    if (h[0] == MSG_AUDIO) {
+                        AudioOut a = audio;
+                        if (a != null) try { a.push(b, 0, len); } catch (RuntimeException ignored) { }
+                    }
                     else if (h[0] == MSG_RUMBLE && len >= 4) rumble((b[0] & 0xff) | (b[1] & 0xff) << 8, b[2] & 0xff, b[3] & 0xff);
                     else if (h[0] == MSG_SETTINGS && len >= 4) settings(java.util.Arrays.copyOf(b, len));
                     else if (h[0] == MSG_AUDIO_START && len >= 4) startAudio((b[0] & 0xff) | (b[1] & 0xff) << 8 | (b[2] & 0xff) << 16 | (b[3] & 0xff) << 24);
