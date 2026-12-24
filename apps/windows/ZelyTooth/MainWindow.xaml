@@ -21,13 +21,19 @@
             <Button Style="{StaticResource ChromeButton}" Content="&#xE8BB;" Click="Close_Click" />
         </StackPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" Focusable="False">
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" VerticalScrollBarVisibility="Hidden" Focusable="False">
         <StackPanel Margin="24,0,24,24">
-            <StackPanel x:Name="Header" Orientation="Horizontal" Margin="0,0,0,20">
-                <TextBlock Text="ZelyTooth" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock x:Name="VersionText" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="10,0,0,6" />
-            </StackPanel>
+            <Grid Margin="0,0,0,20">
+                <StackPanel x:Name="Header" Orientation="Horizontal">
+                    <TextBlock Text="ZelyTooth" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="10,0,0,6" />
+                </StackPanel>
+                <Border x:Name="TabHost" HorizontalAlignment="Right" VerticalAlignment="Center" Width="150" />
+            </Grid>
 
+            <StackPanel x:Name="GuidePage" Visibility="Collapsed" />
+
+            <StackPanel x:Name="DevicesPage">
             <!-- Téléphone -->
             <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,16">
                 <Grid>
@@ -50,6 +56,7 @@
             <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,6">
                 <StackPanel x:Name="DeviceList" />
             </Border>
+            </StackPanel>
         </StackPanel>
         </ScrollViewer>
 

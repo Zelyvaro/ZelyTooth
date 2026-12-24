@@ -21,7 +21,8 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _pulse;
     readonly Dictionary<int, Ellipse> _activity = new();
     readonly HashSet<string> _open = new();
-    bool _loading = true, _dragging;
+    bool _loading = true, _dragging, _guide;
+    int _brand;
     public bool Quitting;
 
     internal MainWindow(Link link)
@@ -39,6 +40,82 @@ public partial class MainWindow : Window
         _pulse.Start();
         SourceInitialized += (_, _) => DarkTitle();
         Render();
+        RenderTabs();
+    }
+
+    void RenderTabs()
+    {
+        TabHost.Child = Segmented(new[] { "Appareils", "Guide" }, _guide ? 1 : 0, i =>
+        {
+            _guide = i == 1;
+            DevicesPage.Visibility = _guide ? Visibility.Collapsed : Visibility.Visible;
+            GuidePage.Visibility = _guide ? Visibility.Visible : Visibility.Collapsed;
+            if (_guide) RenderGuide();
+            Scroller.ScrollToTop();
+            RenderTabs();
+        });
+    }
+
+    /// <summary>Guide : marque du téléphone, puis les quatre étapes.</summary>
+    void RenderGuide()
+    {
+        GuidePage.Children.Clear();
+        var brands = new WrapPanel();
+        for (int i = 0; i < Guide.Brands.Length; i++)
+        {
+            int idx = i;
+            bool on = i == _brand;
+            var chip = new Border
+            {
+                Background = on ? B("Accent") : B("Card"),
+                BorderBrush = on ? B("Accent") : B("Line"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(15),
+                Padding = new Thickness(12, 5, 12, 6),
+                Margin = new Thickness(0, 0, 8, 8),
+                Cursor = on ? null : System.Windows.Input.Cursors.Hand,
+                Child = new TextBlock { Text = Guide.Brands[i].Name, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = on ? B("Text") : B("Muted") },
+            };
+            if (!on) chip.MouseLeftButtonUp += (_, _) => { _brand = idx; RenderGuide(); };
+            brands.Children.Add(chip);
+        }
+        GuidePage.Children.Add(brands);
+
+        int n = 0;
+        foreach (var (title, lines) in Guide.Steps(Guide.Brands[_brand]))
+        {
+            n++;
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.Children.Add(new Border
+            {
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(13),
+                BorderBrush = B("Accent"),
+                BorderThickness = new Thickness(1.5),
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new TextBlock { Text = n.ToString(), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = B("Accent"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            });
+            var texts = new StackPanel { Margin = new Thickness(14, 3, 0, 0) };
+            texts.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            foreach (var l in lines)
+                texts.Children.Add(new TextBlock { Text = Guide.Fr(l), FontSize = 12.5, Foreground = B("Muted"), TextWrapping = TextWrapping.Wrap, LineHeight = 18, Margin = new Thickness(0, 3, 0, 0) });
+            Grid.SetColumn(texts, 1);
+            g.Children.Add(texts);
+            GuidePage.Children.Add(new Border
+            {
+                Background = B("Card"),
+                BorderBrush = B("Line"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(16, 14, 16, 16),
+                Margin = new Thickness(0, n == 1 ? 6 : 10, 0, 0),
+                Child = g,
+            });
+        }
+        GuidePage.Children.Add(new TextBlock { Text = Guide.Fr(Guide.Search), FontSize = 12, Foreground = B("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 14, 0, 0) });
     }
 
     Brush B(string key) => (Brush)FindResource(key);
@@ -344,7 +421,6 @@ public partial class MainWindow : Window
         return frame;
     }
 
-    /// <summary>Point d'activité : s'allume à chaque entrée reçue, pour vérifier la manette d'un coup d'œil.</summary>
     /// <summary>Premier branchement d'un téléphone : le débogage sans fil met quelques secondes à s'allumer.</summary>
     const int WifiDelay = 10;
 
@@ -356,6 +432,7 @@ public partial class MainWindow : Window
         return left > 0 ? $"Connecté en USB · Wi-Fi prêt dans {left} s" : "Connecté en USB · Wi-Fi prêt, tu peux débrancher";
     }
 
+    /// <summary>Point d'activité : s'allume à chaque entrée reçue, pour vérifier la manette d'un coup d'œil.</summary>
     void Pulse()
     {
         if (!IsVisible) return;
