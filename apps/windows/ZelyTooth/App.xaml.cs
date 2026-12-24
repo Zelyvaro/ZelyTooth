@@ -51,7 +51,7 @@ public partial class App : Application
         });
 
         if (!e.Args.Contains("--tray")) new Splash(() => ShowWindow(fadeIn: true)).Show();
-        _updater = new Updater(_link, () => Dispatcher.Invoke(Quit));
+        _updater = new Updater(() => Dispatcher.Invoke(() => _window?.IsVisible == true), () => Dispatcher.Invoke(Quit));
     }
 
     Updater? _updater;

@@ -80,9 +80,8 @@ def main():
     rel = api(token, "POST", f"/repos/{REPO}/releases",
               {"tag_name": f"v{v}", "name": f"ZelyTooth {v}", "body": notes, "draft": True})
     upload = rel["upload_url"].split("{")[0]
-    # « Relais-Windows-x64-Setup.exe » : même installeur sous l'ancien nom, cherché par Relais 0.1.0 pour se mettre à jour.
-    for path, name in ((SETUP, None), (APK, None), (SETUP, "Relais-Windows-x64-Setup.exe")):
-        name = name or os.path.basename(path)
+    for path in (SETUP, APK):
+        name = os.path.basename(path)
         print("> envoi", name)
         with open(path, "rb") as f:
             api(token, "POST", f"{upload}?name={urllib.parse.quote(name)}", f.read(), "application/octet-stream")

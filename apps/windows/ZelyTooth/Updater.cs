@@ -11,23 +11,24 @@ using System.Threading.Tasks;
 namespace ZelyTooth;
 
 /// <summary>
-/// Mise à jour depuis les releases GitHub : vérifie au démarrage puis toutes les 6 h, télécharge l'installeur,
-/// contrôle son empreinte SHA-256 (donnée par GitHub) et l'installe en silence quand aucun appareil n'est relayé,
-/// pour ne jamais couper une partie. L'installeur relance ZelyTooth ensuite.
+/// Mise à jour depuis les releases GitHub : vérifie au lancement puis toutes les 5 min, télécharge l'installeur,
+/// contrôle son empreinte SHA-256 (donnée par GitHub) et l'installe en silence dès qu'aucun jeu n'est lancé
+/// (voir <see cref="Game"/>), pour ne jamais couper une partie. L'installeur relance ZelyTooth ensuite.
 /// </summary>
 sealed class Updater
 {
     const string Api = "https://api.github.com/repos/PrimeSyntaxTiktok/ZelyTooth/releases/latest";
     const string Asset = "ZelyTooth-Windows-x64-Setup.exe";
 
-    readonly Link _link;
     readonly Action _quit;
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(10) };
     string? _ready; // installeur téléchargé et vérifié, en attente d'un moment calme
 
-    public Updater(Link link, Action quit)
+    readonly Func<bool> _visible;
+
+    public Updater(Func<bool> visible, Action quit)
     {
-        _link = link;
+        _visible = visible;
         _quit = quit;
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("ZelyTooth/" + Link.Version);
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
@@ -38,24 +39,24 @@ sealed class Updater
 
     async Task Loop()
     {
-        await Task.Delay(TimeSpan.FromSeconds(30));
+        await Task.Delay(TimeSpan.FromSeconds(5));
         var lastCheck = DateTime.MinValue;
         while (true)
         {
             try
             {
-                if (_ready == null && DateTime.UtcNow - lastCheck > TimeSpan.FromHours(6))
+                if (_ready == null && DateTime.UtcNow - lastCheck > TimeSpan.FromMinutes(5))
                 {
                     lastCheck = DateTime.UtcNow;
                     _ready = await Fetch();
                 }
-                if (_ready != null && _link.Devices().Count == 0) { Install(_ready); return; }
+                if (_ready != null && !Game.Running()) { Install(_ready); return; }
             }
             catch (Exception e)
             {
                 Debug.WriteLine("zelytooth-update: " + e.Message);
             }
-            await Task.Delay(TimeSpan.FromMinutes(1));
+            await Task.Delay(TimeSpan.FromSeconds(30));
         }
     }
 
@@ -94,7 +95,7 @@ sealed class Updater
 
     void Install(string file)
     {
-        Process.Start(new ProcessStartInfo(file, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(file, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" + (_visible() ? " /SHOW" : "")) { UseShellExecute = true });
         Thread.Sleep(500);
         _quit();
     }

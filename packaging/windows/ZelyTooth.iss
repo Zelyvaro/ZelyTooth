@@ -78,13 +78,24 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-; Mise à jour automatique (installation silencieuse) : ZelyTooth revient tout seul, en arrière-plan.
-Filename: "{app}\{#AppExe}"; Parameters: "--tray"; Flags: nowait; Check: WizardSilent
+; Mise à jour automatique (installation silencieuse) : ZelyTooth revient tout seul, fenêtre rouverte si elle était ouverte (/SHOW).
+Filename: "{app}\{#AppExe}"; Parameters: "--tray"; Flags: nowait; Check: SilentTray
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: SilentShow
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#AppExe}"; Flags: runhidden; RunOnceId: "KillApp"
 
 [Code]
+function SilentShow: Boolean;
+begin
+  Result := WizardSilent and (Pos('/SHOW', Uppercase(GetCmdTail)) > 0);
+end;
+
+function SilentTray: Boolean;
+begin
+  Result := WizardSilent and not SilentShow;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

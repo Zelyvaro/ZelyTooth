@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         {
             case LinkState.Connected:
                 PhoneText.Text = _link.Phone.Length > 0 ? _link.Phone : "Téléphone";
-                StateText.Text = _link.Wifi ? "Connecté en Wi-Fi" : "Connecté en USB";
+                StateText.Text = ConnectedText();
                 StateDot.Fill = B("Ok");
                 break;
             case LinkState.Starting:
@@ -345,9 +345,26 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Point d'activité : s'allume à chaque entrée reçue, pour vérifier la manette d'un coup d'œil.</summary>
+    /// <summary>Premier branchement d'un téléphone : le débogage sans fil met quelques secondes à s'allumer.</summary>
+    const int WifiDelay = 10;
+
+    string ConnectedText()
+    {
+        if (_link.Wifi) return "Connecté en Wi-Fi";
+        if (!_link.FirstPlug) return "Connecté en USB";
+        long left = WifiDelay - (Environment.TickCount64 - _link.ConnectedAt) / 1000;
+        return left > 0 ? $"Connecté en USB · Wi-Fi prêt dans {left} s" : "Connecté en USB · Wi-Fi prêt, tu peux débrancher";
+    }
+
     void Pulse()
     {
-        if (!IsVisible || _activity.Count == 0) return;
+        if (!IsVisible) return;
+        if (_link.State == LinkState.Connected && !_dragging)
+        {
+            var t = ConnectedText();
+            if (StateText.Text != t) StateText.Text = t;
+        }
+        if (_activity.Count == 0) return;
         long now = Environment.TickCount64;
         foreach (var d in _link.Devices())
         {

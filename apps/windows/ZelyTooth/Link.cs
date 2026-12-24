@@ -49,6 +49,11 @@ sealed class Link : IDisposable
     public string Detail { get; private set; } = "";
     /// <summary>Session en cours par le Wi-Fi (sinon USB).</summary>
     public bool Wifi { get; private set; }
+    /// <summary>Début de la session en cours (Environment.TickCount64).</summary>
+    public long ConnectedAt { get; private set; }
+    /// <summary>Téléphone branché en USB pour la première fois sur ce PC (depuis le lancement) : le Wi-Fi n'est prêt qu'après quelques secondes.</summary>
+    public bool FirstPlug { get; private set; }
+    readonly HashSet<string> _new = new();
     public bool GamepadDriver => _vigem != null;
 
     readonly object _lock = new();
@@ -85,6 +90,7 @@ sealed class Link : IDisposable
     void Set(LinkState s, string phone = "", string detail = "", bool wifi = false)
     {
         if (State == s && Phone == phone && Detail == detail && Wifi == wifi) return;
+        if (s == LinkState.Connected && (State != LinkState.Connected || Wifi != wifi)) ConnectedAt = Environment.TickCount64;
         State = s; Phone = phone; Detail = detail; Wifi = wifi;
         Changed?.Invoke();
     }
@@ -157,6 +163,7 @@ sealed class Link : IDisposable
     {
         string serial = SerialOf(usbSerial);
         if (serial.Length == 0 || !_known.Add(serial)) return;
+        _new.Add(serial);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(KnownFile)!);
@@ -169,6 +176,7 @@ sealed class Link : IDisposable
     {
         Set(LinkState.Starting, Phone, "", wifi);
         if (!wifi) Remember(serial);
+        FirstPlug = !wifi && _new.Contains(SerialOf(serial));
         if (!File.Exists(LocalApk)) { Set(LinkState.Failed, "", "zelytooth.apk introuvable"); Sleep(5000); return; }
 
         var push = Adb.Run(30000, "-s", serial, "push", LocalApk, RemoteApk);
