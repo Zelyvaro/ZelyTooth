@@ -55,6 +55,15 @@ sealed class Link : IDisposable
     public bool FirstPlug { get; private set; }
     readonly HashSet<string> _new = new();
     public bool GamepadDriver => _vigem != null;
+    /// <summary>Enceinte Bluetooth connectée au téléphone ("" = aucune).</summary>
+    public string Speaker { get; private set; } = "";
+    /// <summary>Le son du PC part sur cette enceinte en ce moment.</summary>
+    public bool SpeakerPlaying => _audio != null;
+    static readonly string SpeakerFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZelyTooth", "enceinte.txt");
+    /// <summary>Envoyer le son du PC sur l'enceinte du téléphone (oui par défaut).</summary>
+    public bool SpeakerEnabled { get; private set; } = !File.Exists(SpeakerFile) || File.ReadAllText(SpeakerFile).Trim() != "non";
+    PcAudio? _audio;
+    readonly object _audioLock = new();
 
     readonly object _lock = new();
     readonly Dictionary<int, RemoteDevice> _devices = new();
@@ -306,6 +315,14 @@ sealed class Link : IDisposable
                     Changed?.Invoke();
                     break;
                 }
+                case Msg.Speaker:
+                {
+                    var r = new SpanReader(span);
+                    Speaker = r.Str();
+                    UpdateAudio();
+                    Changed?.Invoke();
+                    break;
+                }
                 case Msg.Edit:
                 {
                     var r = new SpanReader(span);
@@ -498,6 +515,52 @@ sealed class Link : IDisposable
         }
     }
 
+    public void SetSpeakerEnabled(bool on)
+    {
+        SpeakerEnabled = on;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SpeakerFile)!);
+            File.WriteAllText(SpeakerFile, on ? "oui" : "non");
+        }
+        catch { }
+        ThreadPool.QueueUserWorkItem(_ => { UpdateAudio(); Changed?.Invoke(); });
+    }
+
+    /// <summary>Son du PC sur l'enceinte : seulement avec un téléphone connecté, une enceinte et l'option active.</summary>
+    void UpdateAudio()
+    {
+        lock (_audioLock)
+        {
+            bool want = !_stop && State == LinkState.Connected && Speaker.Length > 0 && SpeakerEnabled;
+            if (want == (_audio != null)) return;
+            if (want)
+            {
+                try { _audio = new PcAudio(SendMessage); }
+                catch (Exception e) { Debug.WriteLine("son du PC : " + e.Message); _audio = null; }
+            }
+            else
+            {
+                var a = _audio;
+                _audio = null;
+                a?.Dispose();
+            }
+        }
+    }
+
+    void SendMessage(byte type, ReadOnlyMemory<byte> payload)
+    {
+        lock (_writeLock)
+        {
+            var s = _stream;
+            if (s == null) return;
+            Span<byte> h = stackalloc byte[5];
+            h[0] = type;
+            BitConverter.TryWriteBytes(h[1..], payload.Length);
+            try { s.Write(h); s.Write(payload.Span); } catch { }
+        }
+    }
+
     /// <summary>Vibrations demandées par le jeu → moteurs de la manette, par le téléphone.</summary>
     void SendRumble(int id, byte strong, byte weak)
     {
@@ -572,6 +635,8 @@ sealed class Link : IDisposable
         foreach (var d in old) d.Sink?.Dispose();
         _beat?.Dispose();
         _beat = null;
+        Speaker = "";
+        UpdateAudio();
         lock (_writeLock) _stream = null;
         try { _tcp?.Dispose(); } catch { }
         _tcp = null;
@@ -598,6 +663,7 @@ sealed class Link : IDisposable
     {
         if (_stop) return;
         _stop = true;
+        UpdateAudio(); // rend le son au PC tout de suite
         try { _tcp?.Dispose(); } catch { }
         _thread?.Join(3000);
         _vigem?.Dispose();

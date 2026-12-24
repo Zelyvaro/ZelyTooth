@@ -197,6 +197,11 @@ public partial class MainWindow : Window
         _activity.Clear();
         var devices = _link.Devices();
         bool first = true;
+        if (_link.Speaker.Length > 0)
+        {
+            DeviceList.Children.Add(SpeakerRow());
+            first = false;
+        }
         foreach (var d in devices)
         {
             // Nœuds annexes (touches, capteurs, pavé tactile) : déjà compris dans la manette.
@@ -277,6 +282,35 @@ public partial class MainWindow : Window
         box.Children.Add(g);
         box.Children.Add(Settings(d, pad));
         return box;
+    }
+
+    /// <summary>Enceinte Bluetooth du téléphone : l'interrupteur y envoie le son du PC.</summary>
+    UIElement SpeakerRow()
+    {
+        var g = new Grid { Margin = new Thickness(0, 12, 0, 12) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(Glyph("\uE7F5", 20, B("Accent")));
+
+        var texts = new StackPanel { Margin = new Thickness(14, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock { Text = _link.Speaker, FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        texts.Children.Add(new TextBlock
+        {
+            Text = _link.SpeakerPlaying ? "Son du PC" : "Enceinte",
+            FontSize = 12,
+            Foreground = B("Muted"),
+            Margin = new Thickness(0, 3, 0, 0),
+        });
+        Grid.SetColumn(texts, 1);
+        g.Children.Add(texts);
+
+        var sw = new CheckBox { Style = (Style)FindResource("Switch"), IsChecked = _link.SpeakerEnabled, VerticalAlignment = VerticalAlignment.Center };
+        sw.Checked += (_, _) => _link.SetSpeakerEnabled(true);
+        sw.Unchecked += (_, _) => _link.SetSpeakerEnabled(false);
+        Grid.SetColumn(sw, 2);
+        g.Children.Add(sw);
+        return g;
     }
 
     /// <summary>Niveau de batterie : icône + pourcentage, orange sous le seuil, vert en charge.</summary>

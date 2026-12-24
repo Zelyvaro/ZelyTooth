@@ -27,6 +27,7 @@ public partial class App : Application
             return;
         }
 
+        PcAudio.Recover();
         _link = new Link(start: !Updater.Test);
         _window = new MainWindow(_link);
 

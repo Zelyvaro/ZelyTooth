@@ -41,13 +41,19 @@ import java.util.Set;
  * Du PC vers le téléphone :
  *  6 RUMBLE   u16 id, u8 moteur fort, u8 moteur faible (0-255)
  * 10 SETTINGS u16 id, str JSON complet — réglages de la manette (le PC les garde, le téléphone applique les lumières)
+ * 12 SPEAKER str nom — enceinte / casque Bluetooth où part la musique du téléphone ("" = aucun)
+ * Du PC vers le téléphone, son du PC à jouer sur cette enceinte :
+ * 13 AUDIO_START u32 fréquence (PCM 16 bits stéréo)
+ * 14 AUDIO       échantillons, 10 ms par paquet
+ * 15 AUDIO_STOP  vide
  * Dans les deux sens, en Wi-Fi :
  * 11 PING     vide, toutes les secondes ; 5 s sans rien reçu = liaison perdue
  */
 final class Session {
-    static final int PROTO = 3;
+    static final int PROTO = 4;
     static final int MSG_HELLO = 1, MSG_ADD = 2, MSG_REMOVE = 3, MSG_FRAME = 4, MSG_GRAB = 5, MSG_RUMBLE = 6,
-            MSG_BATTERY = 7, MSG_CAPS = 8, MSG_EDIT = 9, MSG_SETTINGS = 10, MSG_PING = 11;
+            MSG_BATTERY = 7, MSG_CAPS = 8, MSG_EDIT = 9, MSG_SETTINGS = 10, MSG_PING = 11,
+            MSG_SPEAKER = 12, MSG_AUDIO_START = 13, MSG_AUDIO = 14, MSG_AUDIO_STOP = 15;
     /** Réglages modifiés dans l'appli : un fichier JSON par changement, lu puis effacé ici. */
     static final File EDITS = new File("/sdcard/Android/data/" + Status.PACKAGE + "/files/edits");
     /** _IOW('E', 0x90, int) */
@@ -65,6 +71,8 @@ final class Session {
     private final Map<String, Probe> waiting = new HashMap<>();
     private volatile boolean running = true;
     private int nextId = 1;
+    private String speaker = null;
+    private volatile AudioOut audio;
 
     private static final class Dev {
         int id;
@@ -105,14 +113,17 @@ final class Session {
             try {
                 DataInputStream in = new DataInputStream(this.in);
                 byte[] h = new byte[5];
+                byte[] b = new byte[4096];
                 while (true) {
                     in.readFully(h);
                     int len = (h[1] & 0xff) | (h[2] & 0xff) << 8 | (h[3] & 0xff) << 16 | (h[4] & 0xff) << 24;
                     if (len < 0 || len > 4096) break;
-                    byte[] b = new byte[len];
-                    in.readFully(b);
-                    if (h[0] == MSG_RUMBLE && len >= 4) rumble((b[0] & 0xff) | (b[1] & 0xff) << 8, b[2] & 0xff, b[3] & 0xff);
-                    else if (h[0] == MSG_SETTINGS && len >= 4) settings(b);
+                    in.readFully(b, 0, len);
+                    if (h[0] == MSG_AUDIO) { AudioOut a = audio; if (a != null) a.push(b, 0, len); }
+                    else if (h[0] == MSG_RUMBLE && len >= 4) rumble((b[0] & 0xff) | (b[1] & 0xff) << 8, b[2] & 0xff, b[3] & 0xff);
+                    else if (h[0] == MSG_SETTINGS && len >= 4) settings(java.util.Arrays.copyOf(b, len));
+                    else if (h[0] == MSG_AUDIO_START && len >= 4) startAudio((b[0] & 0xff) | (b[1] & 0xff) << 8 | (b[2] & 0xff) << 16 | (b[3] & 0xff) << 24);
+                    else if (h[0] == MSG_AUDIO_STOP) stopAudio();
                 }
             } catch (IOException ignored) { }
             running = false;
@@ -125,6 +136,7 @@ final class Session {
             scan();
             readEdits();
             if (tick % 3 == 0) refreshPads(tick % 12 == 0);
+            if (tick % 3 == 1) refreshSpeaker();
             if (appDirty) { appDirty = false; Status.send(true, names(), padsJson()); }
             else if (wifi && tick % 25 == 0) Status.keepAlive(); // l'appli sait que la session tourne toujours
             if (wifi && tick % 2 == 0) send(MSG_PING, buf(0));
@@ -135,7 +147,31 @@ final class Session {
             for (Dev d : devices.values()) closeQuietly(d);
             devices.clear();
         }
+        stopAudio();
         try { socket.close(); } catch (IOException ignored) { }
+    }
+
+    /** Enceinte Bluetooth du téléphone : le PC peut y envoyer son son. */
+    private void refreshSpeaker() {
+        String now = AudioOut.bluetoothOutput();
+        if (now.equals(speaker)) return;
+        speaker = now;
+        ByteBuffer b = buf(8 + now.length() * 4);
+        str(b, now);
+        send(MSG_SPEAKER, b);
+    }
+
+    private synchronized void startAudio(int rate) {
+        if (audio != null && audio.rate() == rate) return;
+        stopAudio();
+        if (rate < 8000 || rate > 192000) return;
+        try { audio = new AudioOut(rate, wifi); } catch (Throwable t) { System.err.println("son : " + t); audio = null; }
+    }
+
+    private synchronized void stopAudio() {
+        AudioOut a = audio;
+        audio = null;
+        if (a != null) a.close();
     }
 
     /** Branchements / débranchements Bluetooth : on compare la liste de /dev/input. */

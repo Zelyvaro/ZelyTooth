@@ -70,4 +70,20 @@ final class BtBattery {
             return -1;
         }
     }
+
+    /** Nom affiché de l'appareil Bluetooth (alias choisi sur le téléphone, sinon son nom), ou "". */
+    static String name(String mac) {
+        if (mac == null || !BluetoothAdapter.checkBluetoothAddress(mac.toUpperCase())) return "";
+        try {
+            BluetoothAdapter a = adapter();
+            if (a == null) return "";
+            BluetoothDevice d = a.getRemoteDevice(mac.toUpperCase());
+            String n = null;
+            try { n = (String) BluetoothDevice.class.getMethod("getAlias").invoke(d); } catch (Throwable ignored) { }
+            if (n == null || n.isEmpty()) n = d.getName();
+            return n == null ? "" : n;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
 }

@@ -20,6 +20,8 @@ static class Msg
     public const int Settings = 10;
     /// <summary>Wi-Fi, dans les deux sens : vide, toutes les secondes.</summary>
     public const byte Ping = 11;
+    /// <summary>str nom : enceinte / casque Bluetooth où part la musique du téléphone ("" = aucun). Son : voir PcAudio.</summary>
+    public const int Speaker = 12;
 }
 
 static class BatteryStatus

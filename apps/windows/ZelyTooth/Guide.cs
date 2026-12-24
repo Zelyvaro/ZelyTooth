@@ -62,6 +62,7 @@ static class Guide
             "Après le premier branchement, ZelyTooth allume le débogage sans fil tout seul.",
             "Accepte « Autoriser le débogage sans fil sur ce réseau » avec « Toujours autoriser ».",
             "Téléphone et PC sur le même réseau : débranche, la connexion passe en Wi-Fi.",
+            "Le Wi-Fi demande une bonne connexion (signal fort, 5 GHz si possible) : sinon, garde le câble USB.",
             $"À la main : {b.Options} › « Débogage sans fil ».",
         }),
     };
