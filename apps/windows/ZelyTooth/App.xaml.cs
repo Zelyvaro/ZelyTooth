@@ -16,20 +16,21 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _single = new Mutex(true, @"Local\PrimeSyntax.ZelyTooth", out bool firstInstance);
+        string id = Updater.Test ? @"Local\PrimeSyntax.ZelyTooth.Test" : @"Local\PrimeSyntax.ZelyTooth";
+        _single = new Mutex(true, id, out bool firstInstance);
         if (!firstInstance)
         {
             // Une autre instance tourne déjà : on lui demande de s'afficher.
-            using var show = EventWaitHandle.OpenExisting(@"Local\PrimeSyntax.ZelyTooth.Show");
+            using var show = EventWaitHandle.OpenExisting(id + ".Show");
             show.Set();
             Shutdown();
             return;
         }
 
-        _link = new Link();
+        _link = new Link(start: !Updater.Test);
         _window = new MainWindow(_link);
 
-        var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\PrimeSyntax.ZelyTooth.Show");
+        var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, id + ".Show");
         new Thread(() => { while (showEvt.WaitOne()) Dispatcher.BeginInvoke(() => ShowWindow()); }) { IsBackground = true }.Start();
 
         var icon = GetResourceStream(new Uri("pack://application:,,,/Assets/zelytooth.ico"))!.Stream;
@@ -51,10 +52,38 @@ public partial class App : Application
         });
 
         if (!e.Args.Contains("--tray")) new Splash(() => ShowWindow(fadeIn: true)).Show();
-        _updater = new Updater(() => Dispatcher.Invoke(() => _window?.IsVisible == true), () => Dispatcher.Invoke(Quit));
+        _updater = new Updater(
+            () => Dispatcher.Invoke(() => _link?.Dispose()),
+            () => Dispatcher.Invoke(Quit));
+        _window.Attach(_updater);
+        _updater.Changed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (_updater.Phase == UpdatePhase.Installing)
+                _tray?.ShowBalloonTip(5000, "ZelyTooth", $"Installation de la version {_updater.Target}…", Forms.ToolTipIcon.Info);
+        });
+        Updated();
     }
 
     Updater? _updater;
+
+    /// <summary>Première ouverture après une mise à jour : on le dit.</summary>
+    void Updated()
+    {
+        var file = System.IO.Path.Combine(Updater.Dir, "version.txt");
+        string before = "";
+        try { before = System.IO.File.ReadAllText(file).Trim(); } catch { }
+        if (before == Link.Version) return;
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            System.IO.File.WriteAllText(file, Link.Version);
+        }
+        catch { }
+        if (before.Length == 0) return;
+        Updater.Log($"démarré en {Link.Version} (avant : {before})");
+        _window?.ShowUpdated(before);
+        _tray?.ShowBalloonTip(5000, "ZelyTooth", $"Mis à jour : {before} → {Link.Version}", Forms.ToolTipIcon.Info);
+    }
 
     void ShowWindow() => ShowWindow(false);
 

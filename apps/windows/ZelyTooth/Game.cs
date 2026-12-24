@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -8,9 +10,10 @@ namespace ZelyTooth;
 
 /// <summary>
 /// Un jeu est-il lancé ? Oui si Windows signale une appli Direct3D en plein écran, si un jeu connu tourne,
-/// ou si une fenêtre (même pas au premier plan, sur n'importe quel écran) couvre tout un écran sans être
-/// agrandie : plein écran et plein écran fenêtré des jeux. Les fenêtres agrandies, celles du bureau,
-/// de la barre des tâches et les calques transparents (habillages, superpositions) ne comptent pas.
+/// si un programme avec une fenêtre tourne depuis une bibliothèque de jeux (Steam, Epic, Xbox, Riot, EA, Ubisoft,
+/// Rockstar, Battle.net), même en fenêtré, ou si une fenêtre (même pas au premier plan, sur n'importe quel écran)
+/// couvre tout un écran sans être agrandie. Les fenêtres agrandies, celles du bureau, de la barre des tâches
+/// et les calques transparents (habillages, superpositions) ne comptent pas.
 /// </summary>
 static class Game
 {
@@ -31,9 +34,34 @@ static class Game
     {
         "explorer", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "TextInputHost",
         "LockApp", "dwm", "ZelyTooth",
+        // Applis courantes souvent sans bordure ou étirées sur tout un écran : jamais des jeux.
+        "claude", "Discord", "chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "Code", "Cursor",
+        "Spotify", "ms-teams", "Teams", "slack", "WhatsApp", "Telegram", "Notion", "Figma", "obs64",
+        "TikTok LIVE Studio", "Steam", "steamwebhelper", "EpicGamesLauncher", "EADesktop", "RiotClientServices",
     };
 
-    public static bool Running() => Fullscreen3D() || KnownRunning() || CoveringWindow();
+    static readonly string[] Libraries =
+    {
+        @"\steamapps\common\", @"\Epic Games\", @"\XboxGames\", @"\Riot Games\",
+        @"\EA Games\", @"\Electronic Arts\", @"\Ubisoft Game Launcher\games\", @"\Rockstar Games\",
+        @"\Battle.net\", @"\GOG Galaxy\Games\", @"\Games\",
+    };
+
+    /// <summary>Lanceurs et outils rangés dans ces dossiers, qui ne sont pas des jeux.</summary>
+    static readonly string[] NotGames =
+    {
+        @"\Launcher\", @"\Steamworks Shared\", @"\wallpaper_engine\", @"\Social Club\", @"\Battle.net\Battle.net",
+        @"\Riot Client\", @"\EA Desktop\", @"\Ubisoft Game Launcher\upc", @"\Ubisoft Game Launcher\Uplay",
+    };
+
+    public static bool Running() => Detect() != null;
+
+    /// <summary>Nom du jeu détecté, ou null.</summary>
+    public static string? Detect()
+    {
+        if (Fullscreen3D()) return "Direct3D plein écran";
+        return KnownGame() ?? LibraryGame() ?? CoveringWindow();
+    }
 
     static bool Fullscreen3D()
     {
@@ -41,24 +69,56 @@ static class Game
         return SHQueryUserNotificationState(out int s) == 0 && s is 3 or 4;
     }
 
-    static bool KnownRunning()
+    static string? KnownGame()
     {
         foreach (var p in Process.GetProcesses())
         {
             using (p)
             {
                 var n = p.ProcessName;
-                if (n.StartsWith("FiveM_", StringComparison.OrdinalIgnoreCase)) return true;
+                if (n.StartsWith("FiveM_", StringComparison.OrdinalIgnoreCase)) return n;
                 foreach (var k in Known)
-                    if (n.Equals(k, StringComparison.OrdinalIgnoreCase)) return true;
+                    if (n.Equals(k, StringComparison.OrdinalIgnoreCase)) return n;
             }
         }
-        return false;
+        return null;
     }
 
-    static bool CoveringWindow()
+    /// <summary>Programme fenêtré lancé depuis une bibliothèque de jeux.</summary>
+    static string? LibraryGame()
     {
-        bool found = false;
+        var pids = new HashSet<uint>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return true;
+            if (!GetWindowRect(h, out var r) || r.Right - r.Left < 320 || r.Bottom - r.Top < 240) return true;
+            GetWindowThreadProcessId(h, out uint pid);
+            pids.Add(pid);
+            return true;
+        }, IntPtr.Zero);
+        var path = new StringBuilder(1024);
+        foreach (var pid in pids)
+        {
+            var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) continue;
+            try
+            {
+                path.Clear();
+                int size = path.Capacity;
+                if (!QueryFullProcessImageName(h, 0, path, ref size)) continue;
+                var p = path.ToString();
+                if (Ignored.Contains(Path.GetFileNameWithoutExtension(p))) continue;
+                if (NotGames.Any(x => p.Contains(x, StringComparison.OrdinalIgnoreCase))) continue;
+                if (Libraries.Any(x => p.Contains(x, StringComparison.OrdinalIgnoreCase))) return Path.GetFileNameWithoutExtension(p);
+            }
+            finally { CloseHandle(h); }
+        }
+        return null;
+    }
+
+    static string? CoveringWindow()
+    {
+        string? found = null;
         var cls = new StringBuilder(128);
         EnumWindows((h, _) =>
         {
@@ -83,9 +143,9 @@ static class Game
             {
                 using var p = Process.GetProcessById((int)pid);
                 if (Ignored.Contains(p.ProcessName)) return true;
+                found = p.ProcessName + " (plein écran)";
             }
             catch { return true; }
-            found = true;
             return false;
         }, IntPtr.Zero);
         return found;
@@ -93,7 +153,7 @@ static class Game
 
     const int GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-    const uint MONITOR_DEFAULTTONULL = 0;
+    const uint MONITOR_DEFAULTTONULL = 0, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, GW_OWNER = 4;
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
@@ -110,5 +170,9 @@ static class Game
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder path, ref int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
 }

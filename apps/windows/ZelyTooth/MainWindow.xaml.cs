@@ -43,6 +43,47 @@ public partial class MainWindow : Window
         RenderTabs();
     }
 
+    Updater? _updater;
+
+    internal void Attach(Updater u)
+    {
+        _updater = u;
+        u.Changed += () => Dispatcher.BeginInvoke(RenderUpdate);
+    }
+
+    void RenderUpdate()
+    {
+        if (_updater == null) return;
+        var (state, color) = _updater.Phase switch
+        {
+            UpdatePhase.Downloading => ($"Téléchargement {(int)(_updater.Progress * 100)} %", "Accent"),
+            UpdatePhase.WaitingGame => ("Installée après ta partie", "Accent"),
+            UpdatePhase.Ready => ("Installation dans 30 s", "Accent"),
+            UpdatePhase.Installing => ("Installation…", "Accent"),
+            UpdatePhase.Failed => (_updater.Failure, "Warn"),
+            _ => ("", ""),
+        };
+        if (state.Length == 0) { UpdateCard.Visibility = Visibility.Collapsed; return; }
+        UpdateTitle.Text = _updater.Target.Length > 0 ? $"Mise à jour {_updater.Target}" : "Mise à jour";
+        UpdateState.Text = state;
+        UpdateFill.Background = B(color);
+        UpdateScale.ScaleX = _updater.Phase == UpdatePhase.Failed ? 1 : _updater.Progress;
+        UpdateCard.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Juste après une mise à jour : la carte le confirme quelques secondes.</summary>
+    internal void ShowUpdated(string before)
+    {
+        UpdateTitle.Text = $"Mis à jour · {before} → {Link.Version}";
+        UpdateState.Text = "";
+        UpdateFill.Background = B("Ok");
+        UpdateScale.ScaleX = 1;
+        UpdateCard.Visibility = Visibility.Visible;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        t.Tick += (_, _) => { t.Stop(); if (_updater?.Phase is null or UpdatePhase.None) UpdateCard.Visibility = Visibility.Collapsed; };
+        t.Start();
+    }
+
     void RenderTabs()
     {
         TabHost.Child = Segmented(new[] { "Appareils", "Guide" }, _guide ? 1 : 0, i =>

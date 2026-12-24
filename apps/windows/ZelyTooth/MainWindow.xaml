@@ -31,6 +31,24 @@
                 <Border x:Name="TabHost" HorizontalAlignment="Right" VerticalAlignment="Center" Width="150" />
             </Grid>
 
+            <!-- Mise à jour : téléchargement, attente de la fin du jeu, installation. -->
+            <Border x:Name="UpdateCard" Visibility="Collapsed" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,14,18,16" Margin="0,0,0,14">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock x:Name="UpdateTitle" FontSize="13.5" FontWeight="SemiBold" />
+                        <TextBlock x:Name="UpdateState" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Height="4" Margin="0,11,0,0">
+                        <Border CornerRadius="2" Background="{StaticResource Off}" />
+                        <Border x:Name="UpdateFill" CornerRadius="2" Background="{StaticResource Accent}" RenderTransformOrigin="0,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="UpdateScale" ScaleX="0" />
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <StackPanel x:Name="GuidePage" Visibility="Collapsed" />
 
             <StackPanel x:Name="DevicesPage">

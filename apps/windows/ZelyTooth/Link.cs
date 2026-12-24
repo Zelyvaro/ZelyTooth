@@ -59,7 +59,7 @@ sealed class Link : IDisposable
     readonly object _lock = new();
     readonly Dictionary<int, RemoteDevice> _devices = new();
     readonly HashSet<string> _installTried = new();
-    readonly Thread _thread;
+    readonly Thread? _thread;
     readonly ViGEmClient? _vigem;
     volatile bool _stop;
     Process? _server;
@@ -75,8 +75,10 @@ sealed class Link : IDisposable
     /// <summary>Numéro de série réel des appareils ADB sans fil (leur nom ADB est une adresse).</summary>
     readonly Dictionary<string, string> _serialOf = new();
 
-    public Link()
+    /// <param name="start">false : aucun téléphone n'est cherché (essai de la mise à jour, ZELYTOOTH_TEST=1).</param>
+    public Link(bool start = true)
     {
+        if (!start) return;
         try { _vigem = new ViGEmClient(); } catch { _vigem = null; }
         _thread = new Thread(Loop) { IsBackground = true, Name = "zelytooth-link", Priority = ThreadPriority.Highest };
         _thread.Start();
@@ -597,7 +599,7 @@ sealed class Link : IDisposable
         if (_stop) return;
         _stop = true;
         try { _tcp?.Dispose(); } catch { }
-        _thread.Join(3000);
+        _thread?.Join(3000);
         _vigem?.Dispose();
     }
 }
