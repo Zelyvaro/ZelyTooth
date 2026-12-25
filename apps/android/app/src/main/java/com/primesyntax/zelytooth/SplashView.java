@@ -1,6 +1,8 @@
 package com.primesyntax.zelytooth;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -9,6 +11,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
@@ -47,6 +50,10 @@ final class SplashView extends View {
     private final Path zPath = new Path(), barPath = new Path(), stemPath = new Path();
     private final float[] tip = new float[2];
     private RenderNode glowNode;
+    /** Le vrai logo, qui remplace le tracé pendant l'illumination. */
+    private final Bitmap real;
+    private final Paint realPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF realBox = new RectF();
 
     // Repère de la frame courante.
     private float cx, cy, k;
@@ -54,6 +61,7 @@ final class SplashView extends View {
     SplashView(Context c, Done done) {
         super(c);
         this.done = done;
+        real = BitmapFactory.decodeResource(c.getResources(), R.drawable.logo_zt);
         tPaint.setColor(Color.WHITE);
         ring.setStyle(Paint.Style.STROKE);
         text.setColor(0xFFF2F4F8);
@@ -96,6 +104,8 @@ final class SplashView extends View {
     private static float barAt(float t) { return outCubic(clamp01((t - 0.58f) / 0.27f)); }
     private static float stemAt(float t) { float u = clamp01((t - 0.76f) / 0.30f); return u <= 0 ? 0 : outBack(u); }
     private static float pulseAt(float t) { float u = (t - 1.02f) / 0.40f; return u > 0 && u < 1 ? (float) Math.sin(Math.PI * u) : 0; }
+    private static float realAt(float t) { return clamp01((t - 1.02f) / 0.18f); }
+    private static float lineAt(float t) { return 1 - clamp01((t - 1.20f) / 0.10f); }
     private static float rippleAt(int i, float t) { float u = (t - (1.02f + 0.16f * i)) / 0.95f; return u > 0 && u < 1 ? u : -1; }
     private static float shineAt(float t) { float u = (t - 1.12f) / 0.50f; return u > 0 && u < 1 ? u : -1; }
     private static float letterAt(int j, float t) { return outCubic(clamp01((t - (1.15f + 0.04f * j)) / 0.40f)); }
@@ -227,9 +237,19 @@ final class SplashView extends View {
         zPaint.setStrokeWidth(sw);
         zPaint.setShader(new LinearGradient(px(16, 32), py(32), px(46, 68), py(68), BLUE, CYAN, Shader.TileMode.CLAMP));
         tPaint.setStrokeWidth(sw);
-        if (hasZ) canvas.drawPath(zPath, zPaint);
-        if (hasBar) canvas.drawPath(barPath, tPaint);
-        if (hasStem) canvas.drawPath(stemPath, tPaint);
+        float realA = realAt(t);
+        int line = (int) (255 * lineAt(t));
+        zPaint.setAlpha(line);
+        tPaint.setAlpha(line);
+        if (hasZ && line > 0) canvas.drawPath(zPath, zPaint);
+        if (hasBar && line > 0) canvas.drawPath(barPath, tPaint);
+        if (hasStem && line > 0) canvas.drawPath(stemPath, tPaint);
+        if (realA > 0) {
+            float half = 98.2f * k / 2;
+            realBox.set(cx - half, cy - half, cx + half, cy + half);
+            realPaint.setAlpha((int) (255 * realA));
+            canvas.drawBitmap(real, null, realBox, realPaint);
+        }
         if (layer >= 0) {
             float span = logo * 1.6f, x = cx - span / 2 + span * s;
             shine.setShader(new LinearGradient(x - logo * 0.22f, cy - logo * 0.2f, x + logo * 0.22f, cy + logo * 0.2f,

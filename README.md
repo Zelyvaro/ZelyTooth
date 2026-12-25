@@ -13,7 +13,7 @@ Ton téléphone Android, branché en USB ou sur le même Wi-Fi, devient la clé 
 - Aucun root : le logiciel Windows lance un petit service sur le téléphone par ADB (débogage USB ou sans fil).
 
 ## Installation
-1. Télécharger `ZelyTooth-Windows-x64-Setup.exe` dans les [releases](https://github.com/PrimeSyntaxTiktok/ZelyTooth/releases/latest).
+1. Télécharger `ZelyTooth-Windows-x64-Setup.exe` dans les [releases](https://github.com/Zelyvaro/ZelyTooth/releases/latest).
 2. Activer le débogage USB sur le téléphone, le brancher et accepter l'autorisation.
 3. Connecter la manette au téléphone en Bluetooth.
 4. Sans câble : après un premier branchement en USB, accepter « Autoriser le débogage sans fil sur ce réseau » sur le téléphone, puis débrancher. Il faut une bonne connexion Wi-Fi.

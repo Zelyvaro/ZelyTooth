@@ -14,7 +14,7 @@ import json, os, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
-REPO = "PrimeSyntaxTiktok/ZelyTooth"
+REPO = "Zelyvaro/ZelyTooth"
 SETUP = "artifacts/ZelyTooth-Windows-x64-Setup.exe"
 APK = "artifacts/ZelyTooth-Android.apk"
 
@@ -25,7 +25,7 @@ def run(*cmd):
 
 
 def git(*a):
-    run("git", "-c", "user.name=PrimeSyntaxTiktok", "-c", "user.email=PrimeSyntaxTiktok@users.noreply.github.com", *a)
+    run("git", "-c", "user.name=Zelyvaro", "-c", "user.email=205991371+Zelyvaro@users.noreply.github.com", *a)
 
 
 def github_token():

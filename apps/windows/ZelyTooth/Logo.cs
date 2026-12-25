@@ -6,7 +6,7 @@ namespace ZelyTooth;
 
 /// <summary>
 /// Logo ZT et chorégraphie de l'animation de démarrage (en secondes). Mêmes coordonnées et mêmes temps que
-/// SplashView.java (téléphone) et scripts/make-icons.py : grille 100 × 100, Z et T partagent la barre du haut.
+/// SplashView.java (téléphone) : grille 100 × 100, Z et T partagent la barre du haut.
 /// </summary>
 static class LogoSpec
 {
@@ -33,6 +33,12 @@ static class LogoSpec
     public static double StemAt(double t) { double u = Clamp01((t - 0.76) / 0.30); return u <= 0 ? 0 : OutBack(u); }
     /// <summary>Impulsion lumineuse quand le logo est complet.</summary>
     public static double PulseAt(double t) { double u = (t - 1.02) / 0.40; return u is > 0 and < 1 ? Math.Sin(Math.PI * u) : 0; }
+    /// <summary>Le tracé laisse place au vrai logo (assets/logo-zt.png), pendant l'illumination.</summary>
+    public static double RealAt(double t) => Clamp01((t - 1.02) / 0.18);
+    /// <summary>Le tracé ne s'efface qu'une fois recouvert.</summary>
+    public static double LineAt(double t) => 1 - Clamp01((t - 1.20) / 0.10);
+    /// <summary>Côté de l'image du logo, en unités de la grille : elle recouvre exactement le tracé.</summary>
+    public const double RealSize = 98.2;
     /// <summary>Ondes (i = 0, 1, 2) : 0..1, ou -1 hors de leur temps.</summary>
     public static double RippleAt(int i, double t) { double u = (t - (1.02 + 0.16 * i)) / 0.95; return u is > 0 and < 1 ? u : -1; }
     /// <summary>Reflet qui balaie le logo : 0..1, ou -1.</summary>
@@ -89,9 +95,12 @@ sealed class LogoView : FrameworkElement
     /// <summary>Taille en pixels de la grille 100 × 100.</summary>
     public double LogoSize { get; init; } = 100;
 
+    static readonly ImageSource Real = Frozen(new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/logo-zt.png")));
     static readonly Brush White = Frozen(new SolidColorBrush(Colors.White));
 
     static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    public LogoView() => RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -145,9 +154,22 @@ sealed class LogoView : FrameworkElement
         var grad = new LinearGradientBrush(LogoSpec.Blue, LogoSpec.Cyan, P(LogoSpec.Z[0]), P(LogoSpec.Z[3])) { MappingMode = BrushMappingMode.Absolute };
         var zPen = MakePen(grad, w);
         var tPen = MakePen(White, w);
-        Draw(dc, zGeo, zPen);
-        Draw(dc, barGeo, tPen);
-        Draw(dc, stemGeo, tPen);
+        double real = LogoSpec.RealAt(t), line = LogoSpec.LineAt(t);
+        if (line > 0)
+        {
+            dc.PushOpacity(line);
+            Draw(dc, zGeo, zPen);
+            Draw(dc, barGeo, tPen);
+            Draw(dc, stemGeo, tPen);
+            dc.Pop();
+        }
+        if (real > 0)
+        {
+            double side = LogoSpec.RealSize * k;
+            dc.PushOpacity(real);
+            dc.DrawImage(Real, new Rect(cx - side / 2, cy - side / 2, side, side));
+            dc.Pop();
+        }
 
         // Reflet : une bande claire qui traverse les traits en diagonale.
         double s = LogoSpec.ShineAt(t);

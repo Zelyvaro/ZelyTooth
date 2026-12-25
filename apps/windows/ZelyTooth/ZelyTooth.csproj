@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="..\..\..\assets\zelytooth.ico" Link="Assets\zelytooth.ico" />
+    <Resource Include="..\..\..\assets\logo-zt.png" Link="Assets\logo-zt.png" />
     <!-- APK du téléphone (contient aussi le service lancé par ADB) et ADB lui-même. -->
     <None Include="..\..\..\dist\payload\zelytooth.apk" Link="zelytooth.apk" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\..\dist\payload\zelytooth.apk')" />
     <None Include="..\..\..\dist\payload\adb\*" LinkBase="adb" CopyToOutputDirectory="PreserveNewest" />

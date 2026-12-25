@@ -24,7 +24,7 @@ sealed class Updater
 {
     const string Asset = "ZelyTooth-Windows-x64-Setup.exe";
     static readonly string Api = Environment.GetEnvironmentVariable("ZELYTOOTH_UPDATE_API")
-        ?? "https://api.github.com/repos/PrimeSyntaxTiktok/ZelyTooth/releases/latest";
+        ?? "https://api.github.com/repos/Zelyvaro/ZelyTooth/releases/latest";
     /// <summary>Essai de la mise à jour sans toucher au vrai ZelyTooth : autre verrou, pas de téléphone, autres fichiers.</summary>
     public static readonly bool Test = Environment.GetEnvironmentVariable("ZELYTOOTH_TEST") == "1";
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Test ? "ZelyTooth-Test" : "ZelyTooth");
